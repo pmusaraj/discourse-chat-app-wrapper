@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 sh scripts/setup-sparkle.sh
 chat_runtime_dir=.runtime/chat-patch/source
 chat_runtime_hash=$(cat native/chat-session.inc native/chat-updater.inc native/chat-webview.inc scripts/setup-sparkle.sh scripts/patch-runtime.py scripts/build-runtime.sh | shasum -a 256 | cut -d ' ' -f 1)
-if [ -f .runtime/chat-patch/hash ] && [ "$(cat .runtime/chat-patch/hash)" = "$chat_runtime_hash" ] && rg -q 'chatSession\(origin' .runtime/runtime/bridge.js; then
+if [ -f .runtime/chat-patch/hash ] && [ "$(cat .runtime/chat-patch/hash)" = "$chat_runtime_hash" ] && rg -q 'chatSession\(origin' .runtime/runtime/bridge.js && rg -q 'chatResetUndo\(\)' .runtime/runtime/bridge.js; then
   exit 0
 fi
 if [ ! -f "$chat_runtime_dir/native/launcher-macos.cc.original" ]; then

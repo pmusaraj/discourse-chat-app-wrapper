@@ -41,6 +41,7 @@ function home(app, message = "") {
   clearTimeout(logoutTimer);
   logoutPending = false;
   renderMenu(app);
+  app.chatResetUndo?.();
   app.chatHome();
 }
 async function openChat(next, app, revision) {
@@ -189,6 +190,11 @@ export const api = {
     return true;
   },
   chatAlert: (payload, app, caller) => notifications.receive(payload, app, caller),
+  resetUndo(_payload, app, caller) {
+    assertSite(site, caller);
+    app.chatResetUndo?.();
+    return true;
+  },
   async chatListenerReady({ ready }, app, caller) {
     assertSite(site, caller);
     notifications.setReady(ready);
@@ -339,6 +345,7 @@ export function onNavigate({ kind, url, window: windowId = "main" }, app) {
     return navigation.policy(url);
   }
   if (kind === "commit") {
+    app.chatResetUndo?.();
     app.setChrome({ frame: false, windowControls: true, vibrancy: null, windowControlsPos: { x: 18, y: 17 } });
   }
   if (kind === "start") {

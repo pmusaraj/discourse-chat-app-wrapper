@@ -13,6 +13,8 @@ anchor = '      } else if (line == "RELOAD") {'
 assert text.count(anchor) == 1
 text = text.replace(anchor, '''      } else if (line == "CHATHOME") {
         webview_dispatch(g_w, do_chat_home, nullptr);
+      } else if (line == "CHATRESETUNDO") {
+        webview_dispatch(g_w, do_chat_reset_undo, nullptr);
       } else if (line.rfind("CHATCLEAR ", 0) == 0) {
         webview_dispatch(g_w, do_chat_clear, new std::string(line.substr(10)));
       } else if (line.rfind("CHATSESSION ", 0) == 0) {
@@ -54,6 +56,7 @@ if start != -1:
 anchor = '    async reload(newHtml) {'
 assert text.count(anchor) == 1
 text = text.replace(anchor, """    chatHome() { send('CHATHOME'); },
+    chatResetUndo() { send('CHATRESETUNDO'); },
     chatSession(origin, token = '', operation = 'check') { return ask('CHATSESSION', [one(origin), one(token), one(operation)].join(String.fromCharCode(9))); },
     chatClearSessions() { return ask('CHATCLEAR'); },
 """ + anchor)

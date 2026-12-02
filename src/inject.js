@@ -71,6 +71,11 @@
         openBrowser(destination);
       }
     });
+    router.on("routeDidChange", (transition) => {
+      if (transition?.from && transition.from !== transition.to) {
+        tiny.api.call("resetUndo", {}).catch(() => {});
+      }
+    });
     linkedRouter = router;
   }
 
@@ -284,7 +289,14 @@
     // Discourse transitions without reloading the page. Watch rendered route
     // changes without depending on private Ember services or router internals.
     let scheduled = false;
-    new MutationObserver(() => {
+    new MutationObserver((records) => {
+      if (
+        document.documentElement.hasAttribute("data-dev-chat-poc") &&
+        records.length > 0 &&
+        records.every((record) => record.target?.closest?.(".chat-messages-container, .chat-composer"))
+      ) {
+        return;
+      }
       if (scheduled) return;
       scheduled = true;
       // Animation frames can stop while the app is inactive/occluded. Layout
@@ -305,11 +317,14 @@
     let stopped = false;
     let timer;
     const report = (ready) => tiny.api.call("chatListenerReady", { ready }).catch(() => {});
+    const plainTextTemplate = document.createElement("template");
     const plainText = (value) => {
       // Discourse excerpts may contain HTML/entities; notification text must
       // never render markup or copy an entire message into native storage.
-      const parsed = new DOMParser().parseFromString(String(value ?? ""), "text/html");
-      return parsed.body.textContent.trim();
+      plainTextTemplate.innerHTML = String(value ?? "");
+      const text = plainTextTemplate.content.textContent.trim();
+      plainTextTemplate.innerHTML = "";
+      return text;
     };
     function disconnect() {
       if (!subscription) return;

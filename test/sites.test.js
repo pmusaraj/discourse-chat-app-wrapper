@@ -7,11 +7,11 @@ const local = { origin: "file://", window: "main" };
 const caller = { origin: "https://community.test", window: "main" };
 function mockApp() {
   const values = new Map([["activeSite", caller.origin], ["sessionSites", [caller.origin, "https://second.test"]]]);
-  return { values, scripts: [], homeCount: 0, status: "active",
+  return { values, scripts: [], homeCount: 0, resetUndoCount: 0, status: "active",
     store: { get: async (key) => values.get(key), set: async (key, value) => { values.set(key, value); return true; } },
     permissions: { check: async () => "granted" },
     setMenu(menu) { this.menu = menu; }, setTitle() {}, setChrome() {},
-    chatHome() { this.homeCount++; }, async chatSession() { return { status: this.status }; },
+    chatHome() { this.homeCount++; }, chatResetUndo() { this.resetUndoCount++; }, async chatSession() { return { status: this.status }; },
     eval(script) { this.scripts.push(script); },
   };
 }
@@ -237,4 +237,18 @@ test("a failed menu switch cannot override a later Home action", async () => {
   await selecting;
   assert.equal(app.homeCount, 1);
   assert.equal((await api.startup({}, app, local)).message, "");
+});
+
+test("resetUndo clears WebView undo history for active site, commits, and Home", async () => {
+  const app = mockApp();
+  await init(app);
+  const initialCount = app.resetUndoCount;
+  await onMenu(`site:${caller.origin}`, app);
+  assert.equal(api.resetUndo({}, app, caller), true);
+  assert.equal(app.resetUndoCount, initialCount + 1);
+  assert.throws(() => api.resetUndo({}, app, { win: "main", origin: "https://other.test" }));
+  onNavigate({ kind: "commit", url: `${caller.origin}/chat` }, app);
+  assert.equal(app.resetUndoCount, initialCount + 2);
+  await onMenu("home", app);
+  assert.equal(app.resetUndoCount, initialCount + 3);
 });
