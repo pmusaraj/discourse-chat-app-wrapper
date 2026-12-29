@@ -275,3 +275,22 @@ test("Edit menu exposes standard role and Quit menu action calls app.quit", asyn
   await onMenu("quit", app);
   assert.equal(quitCalls, 1);
 });
+
+test("Reload menu prefers cache-respecting chatReload and falls back to reload", async () => {
+  const appWithChatReload = mockApp();
+  let chatReloadCalls = 0;
+  let reloadCalls = 0;
+  appWithChatReload.chatReload = () => { chatReloadCalls++; };
+  appWithChatReload.reload = () => { reloadCalls++; };
+  await init(appWithChatReload);
+  await onMenu("reload", appWithChatReload);
+  assert.equal(chatReloadCalls, 1);
+  assert.equal(reloadCalls, 0);
+
+  const fallbackApp = mockApp();
+  let fallbackCalls = 0;
+  fallbackApp.reload = () => { fallbackCalls++; };
+  await init(fallbackApp);
+  await onMenu("reload", fallbackApp);
+  assert.equal(fallbackCalls, 1);
+});

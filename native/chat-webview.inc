@@ -35,6 +35,20 @@ static void do_chat_reset_undo(webview_t w, void *) {
   }
 }
 
+static void chat_reload(WKWebView *webview) {
+  if (!webview || webview.URL == nil)
+    return;
+  [webview reload];
+}
+
+static void do_chat_reload(webview_t w, void *) {
+  WKWebView *webview = (WKWebView *)webview_get_native_handle(
+      w, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER);
+  if (webview) {
+    chat_reload(webview);
+  }
+}
+
 static void chat_configure_webview(WKWebView *webview) {
   if (!webview)
     return;

@@ -328,7 +328,10 @@ export async function onMenu(id, app) {
     return;
   }
   if (id === "home") home(app);
-  if (id === "reload") app.reload();
+  if (id === "reload") {
+    if (app.chatReload) app.chatReload();
+    else app.reload();
+  }
   if (id === "quit") app.quit();
   if (id === "browser" && site) await app.shell.open(site.chatURL);
   if (id === "logout" && site && !logoutPending) {

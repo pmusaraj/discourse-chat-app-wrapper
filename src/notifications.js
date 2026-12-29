@@ -10,6 +10,23 @@ export function chatDestination(value, site) {
   } catch { return null; }
 }
 
+export function notificationNavigationScript(destination) {
+  return `(() => {
+    const target = new URL(${JSON.stringify(destination)}, location.href);
+    if (target.origin === location.origin && /^\\/chat(?:\\/|$)/.test(location.pathname) && !target.hash) {
+      try {
+        const router = window.Discourse?.__container__?.lookup("service:router");
+        if (router?.transitionTo) {
+          const transition = router.transitionTo(target.pathname + target.search);
+          transition?.catch?.(() => {});
+          return;
+        }
+      } catch {}
+    }
+    location.assign(target.href);
+  })()`;
+}
+
 // Kept in memory only. Quitting stops notifications; no push registration or
 // credentials are stored. Message text is never written to disk or logs.
 export function createNotifications(site) {
@@ -69,7 +86,7 @@ export function createNotifications(site) {
       if (disposed || !destination) return;
       app.restore();
       app.show();
-      app.eval(`location.href = ${JSON.stringify(destination)}`);
+      app.eval(notificationNavigationScript(destination));
     },
   };
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatDestination, createNotifications } from "../src/notifications.js";
+import vm from "node:vm";
+import { chatDestination, createNotifications, notificationNavigationScript } from "../src/notifications.js";
 
 const ORIGIN = "https://dev.discourse.org";
 const site = { origin: ORIGIN };
@@ -30,7 +31,86 @@ test("only background chat alerts are delivered, even with concurrent duplicates
   service.click(app.sent[0].id, app);
   assert.equal(app.shown, true);
   assert.equal(app.restored, true);
-  assert.equal(app.scripts[0], `location.href = ${JSON.stringify(ORIGIN + payload.url)}`);
+  const transitioned = [];
+  const assigned = [];
+  vm.runInNewContext(app.scripts[0], {
+    URL,
+    location: { origin: ORIGIN, href: `${ORIGIN}/chat`, pathname: "/chat", assign: (url) => assigned.push(url) },
+    window: { Discourse: { __container__: { lookup: (name) => name === "service:router" ? {
+      transitionTo: (path) => { transitioned.push(path); return Promise.resolve(); },
+    } : null } } },
+  });
+  assert.deepEqual(transitioned, [payload.url]);
+  assert.deepEqual(assigned, []);
+});
+
+test("notificationNavigationScript uses router transition when safe and falls back cleanly", async () => {
+  const run = (destination, { href = `${ORIGIN}/chat/c/general/1`, router } = {}) => {
+    const current = new URL(href);
+    const transitioned = [];
+    const assigned = [];
+    vm.runInNewContext(notificationNavigationScript(destination), {
+      URL,
+      location: {
+        origin: current.origin,
+        href: current.href,
+        pathname: current.pathname,
+        assign: (url) => assigned.push(url),
+      },
+      window: router === undefined ? {} : {
+        Discourse: { __container__: { lookup: (name) => (name === "service:router" ? router : null) } },
+      },
+    });
+    return { transitioned, assigned };
+  };
+
+  // Preserves query string via Ember router.
+  const okDest = `${ORIGIN}/chat/c/general/1/42?filter=unread`;
+  const seenPaths = [];
+  const ok = run(okDest, {
+    router: { transitionTo: (path) => { seenPaths.push(path); return Promise.resolve(path); } },
+  });
+  assert.deepEqual(seenPaths, ["/chat/c/general/1/42?filter=unread"]);
+  assert.deepEqual(ok.assigned, []);
+
+  // Async rejection (e.g. TransitionAborted) is swallowed without full reload.
+  let rejected = false;
+  const asyncReject = run(okDest, {
+    router: {
+      transitionTo() {
+        return { catch(handler) { rejected = true; handler(new Error("TransitionAborted")); } };
+      },
+    },
+  });
+  assert.equal(rejected, true);
+  assert.deepEqual(asyncReject.assigned, []);
+
+  // Sync throw falls back to location.assign.
+  const syncThrow = run(okDest, {
+    router: { transitionTo() { throw new Error("boom"); } },
+  });
+  assert.deepEqual(syncThrow.assigned, [okDest]);
+
+  // Missing router falls back to location.assign.
+  assert.deepEqual(run(okDest).assigned, [okDest]);
+
+  // Non-chat current pathname falls back.
+  assert.deepEqual(run(okDest, {
+    href: `${ORIGIN}/t/topic/1`,
+    router: { transitionTo() { assert.fail("should not use router outside chat"); } },
+  }).assigned, [okDest]);
+
+  // Cross-origin destination falls back.
+  const crossOrigin = "https://other.test/chat/c/general/1";
+  assert.deepEqual(run(crossOrigin, {
+    router: { transitionTo() { assert.fail("should not use router across origins"); } },
+  }).assigned, [crossOrigin]);
+
+  // Hash URL falls back.
+  const hashDest = `${ORIGIN}/chat/c/general/1#latest`;
+  assert.deepEqual(run(hashDest, {
+    router: { transitionTo() { assert.fail("should not use router for hash URL"); } },
+  }).assigned, [hashDest]);
 });
 
 test("focus suppresses alerts and they are not replayed later", async () => {

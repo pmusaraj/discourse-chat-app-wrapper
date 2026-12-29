@@ -50,6 +50,10 @@ static void do_chat_reset_undo() {
   // WebKitGTK does not accumulate macOS NSUndoManager history.
 }
 
+static void do_chat_reload() {
+  if (g_wv) webkit_web_view_reload(g_wv);
+}
+
 static void do_chat_clear(const std::string &qid) {
   if (!g_wv) {
     send_got(qid, "{\"ok\":false}");

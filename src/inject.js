@@ -145,23 +145,50 @@
       root.querySelector(".loading-message").textContent = "This is taking longer than usual. You can keep waiting or retry.";
       root.querySelector("div").hidden = false;
     }, 12000);
+    const retryButton = root.querySelector("#retry");
+    const homeButton = root.querySelector("#home");
+    const detachButtons = () => {
+      if (retryButton) retryButton.onclick = null;
+      if (homeButton) homeButton.onclick = null;
+    };
+    let removeTimer;
+    let loadFailed;
+    const clearLoadFailed = () => {
+      clearTimeout(slow);
+      if (window.__devChatLoadFailed === loadFailed) {
+        delete window.__devChatLoadFailed;
+      }
+    };
+    const onPageHide = () => {
+      clearLoadFailed();
+      clearTimeout(removeTimer);
+      removeTimer = undefined;
+      detachButtons();
+    };
+    window.addEventListener("pagehide", onPageHide, { once: true });
     let dismissed = false;
     function dismiss() {
       if (dismissed) return;
       dismissed = true;
-      clearTimeout(slow);
+      clearLoadFailed();
+      detachButtons();
       host.style.opacity = "0";
-      setTimeout(() => host.remove(), 180);
+      removeTimer = setTimeout(() => {
+        removeTimer = undefined;
+        window.removeEventListener?.("pagehide", onPageHide);
+        host.remove();
+      }, 180);
     }
-    root.querySelector("#retry").onclick = () => location.reload();
-    root.querySelector("#home").onclick = () => tiny.api.call("returnHome", {}).catch(() => {});
-    window.__devChatLoadFailed = () => {
+    if (retryButton) retryButton.onclick = () => location.reload();
+    if (homeButton) homeButton.onclick = () => tiny.api.call("returnHome", {}).catch(() => {});
+    loadFailed = () => {
       clearTimeout(slow);
       root.querySelector("h1").textContent = "Couldn’t open chat";
       root.querySelector(".pulse").hidden = true;
       root.querySelector(".loading-message").textContent = "Couldn’t load chat. Check your connection and try again.";
       root.querySelector("div").hidden = false;
     };
+    window.__devChatLoadFailed = loadFailed;
     return dismiss;
   }
 
@@ -330,7 +357,8 @@
     // Discourse transitions without reloading the page. Watch rendered route
     // changes without depending on private Ember services or router internals.
     let scheduled = false;
-    new MutationObserver((records) => {
+    let layoutTimer;
+    const layoutObserver = new MutationObserver((records) => {
       if (
         document.documentElement.hasAttribute("data-dev-chat-poc") &&
         records.length > 0 &&
@@ -342,12 +370,28 @@
       scheduled = true;
       // Animation frames can stop while the app is inactive/occluded. Layout
       // must still catch up when Discourse renders after the initial page load.
-      setTimeout(() => {
+      layoutTimer = setTimeout(() => {
         scheduled = false;
+        layoutTimer = undefined;
         updateLayout();
       }, 16);
-    }).observe(document.body, { childList: true, subtree: true });
+    });
+    layoutObserver.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("popstate", updateLayout);
+    window.addEventListener("pagehide", () => {
+      clearTimeout(layoutTimer);
+      layoutTimer = undefined;
+      scheduled = false;
+      layoutObserver.disconnect();
+      sidebarObserver.disconnect();
+      observedSidebar = null;
+    });
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) {
+        layoutObserver.observe(document.body, { childList: true, subtree: true });
+        updateLayout();
+      }
+    });
     updateLayout();
     connectChatAlerts();
   }
@@ -374,7 +418,9 @@
       report(false);
     }
     function check() {
-      if (stopped) return;
+      clearTimeout(timer);
+      timer = undefined;
+      if (stopped || expired) return;
       try {
         const container = window.Discourse?.__container__;
         connectRouter(container);
@@ -403,11 +449,14 @@
       } catch {
         // Ember's container/services are not necessarily ready at DOMContentLoaded.
       }
-      timer = setTimeout(check, 2000);
+      if (!stopped && !expired && (!subscription || !linkedRouter)) {
+        timer = setTimeout(check, 2000);
+      }
     }
     window.addEventListener("pagehide", () => {
       stopped = true;
       clearTimeout(timer);
+      timer = undefined;
       disconnect();
     });
     window.addEventListener("pageshow", (event) => {

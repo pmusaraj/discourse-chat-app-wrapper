@@ -382,6 +382,7 @@ static void test_libsoup_no_redirect_and_cookie_capture() {
 }
 
 int main() {
+  do_chat_reload();
   test_json_parser();
   test_validation_and_cookie_matching();
   test_scenarios();

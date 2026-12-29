@@ -423,3 +423,164 @@ test("Linux injection omits macOS titlebar and traffic-light padding while routi
   assert.equal(prevented, true);
   assert.equal(opened.at(-1).name, "openBrowser");
 });
+
+test("inject cleans up loading overlay, observers, and alert polling on dismiss/pagehide", async () => {
+  const listeners = {};
+  const observers = [];
+  const resizeObservers = [];
+  const clearedTimers = [];
+  const scheduled = [];
+  let nextTimerId = 1;
+  let hostRemoved = 0;
+  const retryButton = { onclick: null };
+  const homeButton = { onclick: null };
+  const makeEl = (tag) => ({
+    tag,
+    id: "",
+    style: {},
+    textContent: "",
+    hidden: false,
+    content: { textContent: "" },
+    remove() { if (tag === "div") hostRemoved++; },
+    setAttribute() {},
+    append() {},
+    prepend() {},
+    attachShadow() {
+      return {
+        innerHTML: "",
+        querySelector(sel) {
+          if (sel === "#retry") return retryButton;
+          if (sel === "#home") return homeButton;
+          return makeEl(sel);
+        },
+      };
+    },
+    querySelector: () => makeEl("span"),
+  });
+  const sidebarEl = { getBoundingClientRect: () => ({ width: 280 }) };
+  let hasChatOutlet = false;
+  let hasUser = false;
+  const router = { on() {} };
+  const bus = { subscribe() {}, unsubscribe() {} };
+  const user = { id: 7 };
+  const body = { prepend() {} };
+  const documentElement = {
+    style: { setProperty() {} },
+    classList: { contains: (cls) => cls === "has-full-page-chat" },
+    append() {},
+    hasAttribute: () => false,
+    toggleAttribute() {},
+  };
+  const window = {
+    addEventListener(name, handler) {
+      listeners[name] = listeners[name] || [];
+      listeners[name].push(handler);
+    },
+    removeEventListener(name, handler) {
+      if (listeners[name]) listeners[name] = listeners[name].filter((fn) => fn !== handler);
+    },
+    dispatchEvent() {},
+    Discourse: {
+      __container__: {
+        lookup(name) {
+          if (!hasUser) return undefined;
+          if (name === "service:current-user") return user;
+          if (name === "service:message-bus") return bus;
+          if (name === "service:router") return router;
+          return null;
+        },
+      },
+    },
+  };
+  window.top = window;
+  window.tiny = { win: { id: "main" }, api: { call: async () => true } };
+
+  const context = vm.createContext({
+    window,
+    tiny: window.tiny,
+    URL,
+    console,
+    Event: class { constructor(type) { this.type = type; } },
+    ResizeObserver: class {
+      constructor() { this.disconnects = 0; this.observes = 0; resizeObservers.push(this); }
+      observe() { this.observes++; }
+      disconnect() { this.disconnects++; }
+    },
+    MutationObserver: class {
+      constructor(cb) { this.cb = cb; this.disconnects = 0; this.observes = []; observers.push(this); }
+      observe(target, opts) { this.observes.push({ target, opts }); }
+      disconnect() { this.disconnects++; }
+    },
+    setTimeout: (fn, delay) => {
+      const id = nextTimerId++;
+      scheduled.push({ id, fn, delay });
+      return id;
+    },
+    clearTimeout: (id) => clearedTimers.push(id),
+    location: { protocol: "https:", origin: "https://dev.discourse.org", href: "https://dev.discourse.org/chat/c/general/1", pathname: "/chat/c/general/1" },
+    document: {
+      readyState: "complete",
+      documentElement,
+      head: { append() {} },
+      body,
+      createElement: makeEl,
+      querySelector(sel) {
+        if (sel === ".main-chat-outlet, #main-chat-outlet") return hasChatOutlet ? {} : null;
+        if (sel === ".sidebar-wrapper") return sidebarEl;
+        return null;
+      },
+      querySelectorAll: () => [],
+      addEventListener() {},
+    },
+  });
+
+  const source = readFileSync(new URL("../src/inject.js", import.meta.url), "utf8");
+  await vm.runInContext(source, context);
+
+  // Loading overlay exposes __devChatLoadFailed and button handlers initially.
+  assert.equal(typeof window.__devChatLoadFailed, "function");
+  assert.equal(typeof retryButton.onclick, "function");
+  assert.equal(typeof homeButton.onclick, "function");
+
+  // Alert poll was scheduled because user/bus/router are not ready yet.
+  let pollTimers = scheduled.filter((t) => t.delay === 2000);
+  assert.equal(pollTimers.length, 1);
+
+  // Once user, chat outlet, bus, and router are ready, poll stops and overlay dismisses.
+  hasChatOutlet = true;
+  hasUser = true;
+  const layoutObs = observers[0];
+  layoutObs.cb([{ target: {} }]);
+  const pending16 = scheduled.filter((t) => t.delay === 16);
+  assert.equal(pending16.length, 1);
+  pending16[0].fn();
+
+  assert.equal("__devChatLoadFailed" in window, false);
+  assert.equal(retryButton.onclick, null);
+  assert.equal(homeButton.onclick, null);
+
+  const remove180 = scheduled.find((t) => t.delay === 180);
+  assert.ok(remove180);
+  remove180.fn();
+  assert.equal(hostRemoved, 1);
+
+  // Running the alert poll now connects both subscription and router and stops polling.
+  pollTimers[0].fn();
+  pollTimers = scheduled.filter((t) => t.delay === 2000);
+  assert.equal(pollTimers.length, 1);
+
+  // Schedule a layout timer, then trigger pagehide -> clears timer and disconnects observers.
+  layoutObs.cb([{ target: {} }]);
+  const second16 = scheduled.filter((t) => t.delay === 16).at(-1);
+  for (const fn of listeners.pagehide || []) fn();
+  assert.ok(clearedTimers.includes(second16.id));
+  assert.equal(layoutObs.disconnects, 1);
+  assert.ok(resizeObservers[0].disconnects >= 1);
+
+  // Persisted pageshow re-attaches layoutObserver and restarts alert check (which reconnects and stops polling again).
+  const observesBefore = layoutObs.observes.length;
+  for (const fn of listeners.pageshow || []) fn({ persisted: true });
+  assert.equal(layoutObs.observes.length, observesBefore + 1);
+  assert.equal(layoutObs.observes.at(-1).target, body);
+  assert.equal(scheduled.filter((t) => t.delay === 2000).length, 1);
+});

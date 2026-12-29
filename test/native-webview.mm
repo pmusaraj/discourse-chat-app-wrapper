@@ -32,6 +32,26 @@ static void *webview_get_native_handle(webview_t, int kind) {
 }
 @end
 
+@interface TestReloadWebView : WKWebView
+@property(nonatomic, strong) NSURL *stubURL;
+@property(nonatomic) int reloadCount;
+@property(nonatomic) int reloadFromOriginCount;
+@end
+
+@implementation TestReloadWebView
+- (NSURL *)URL {
+  return self.stubURL;
+}
+- (WKNavigation *)reload {
+  self.reloadCount++;
+  return nil;
+}
+- (WKNavigation *)reloadFromOrigin {
+  self.reloadFromOriginCount++;
+  return nil;
+}
+@end
+
 int main() {
   @autoreleasepool {
     [NSApplication sharedApplication];
@@ -119,6 +139,22 @@ int main() {
     assert(!undo2.canUndo);
     assert(undo2.levelsOfUndo == kChatUndoLimit);
 
+    // Reload must use cache-respecting -reload and ignore nil webview or nil URL.
+    chat_reload(nil);
+    TestReloadWebView *reloadView =
+        [[TestReloadWebView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)
+                                   configuration:config];
+    g_test_webview = reloadView;
+    do_chat_reload(nullptr, nullptr);
+    assert(reloadView.reloadCount == 0);
+    assert(reloadView.reloadFromOriginCount == 0);
+
+    reloadView.stubURL = [NSURL URLWithString:@"https://community.test/chat"];
+    do_chat_reload(nullptr, nullptr);
+    assert(reloadView.reloadCount == 1);
+    assert(reloadView.reloadFromOriginCount == 0);
+
+    [reloadView release];
     [target release];
     [unattached release];
     [window2 close];
@@ -126,6 +162,6 @@ int main() {
     [window close];
     [config release];
   }
-  printf("Native webview checks passed (4 scenarios)\n");
+  printf("Native webview checks passed (5 scenarios)\n");
   return 0;
 }

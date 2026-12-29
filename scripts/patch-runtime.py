@@ -16,6 +16,8 @@ def patch_macos(text):
         launcher_dispatch(g_w, do_chat_home, nullptr);
       } else if (line == "CHATRESETUNDO") {
         launcher_dispatch(g_w, do_chat_reset_undo, nullptr);
+      } else if (line == "CHATRELOAD") {
+        launcher_dispatch(g_w, do_chat_reload, nullptr);
       } else if (line.rfind("CHATCLEAR ", 0) == 0) {
         launcher_dispatch(g_w, do_chat_clear, new std::string(line.substr(10)));
       } else if (line.rfind("CHATSESSION ", 0) == 0) {
@@ -57,6 +59,7 @@ def patch_linux(text):
     assert text.count(anchor) == 1
     text = text.replace(anchor, '''  if (line == "CHATHOME") { do_chat_home(); return; }
   if (line == "CHATRESETUNDO") { do_chat_reset_undo(); return; }
+  if (line == "CHATRELOAD") { do_chat_reload(); return; }
   if (line.rfind("CHATCLEAR ", 0) == 0) { do_chat_clear(line.substr(10)); return; }
   if (line.rfind("CHATSESSION ", 0) == 0) {
     size_t sp = line.find(' ', 12);
@@ -92,6 +95,7 @@ def patch_bridge(bridge_path):
     assert text.count(anchor) == 1
     text = text.replace(anchor, """    chatHome() { send('CHATHOME'); },
     chatResetUndo() { send('CHATRESETUNDO'); },
+    chatReload() { send('CHATRELOAD'); },
     chatSession(origin, token = '', operation = 'check') { return ask('CHATSESSION', [one(origin), one(token), one(operation)].join(String.fromCharCode(9))); },
     chatClearSessions() { return ask('CHATCLEAR'); },
 """ + anchor)
